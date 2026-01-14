@@ -1,0 +1,769 @@
+#***********************************************************************************************************************
+#============================================REQUIRED FUNCTIONS=========================================================
+#***********************************************************************************************************************
+def file_check():
+    files = {
+        "accounts.txt": "AccountNum,Name,Contact,Balance,Password\n",
+        "transactions.txt": "TransactionID,1,TransactionType,Account,Status,ReceiverAccount\n",
+        "large transactions.txt": "TransactionID,1,TransactionType,Account,Status,ReceiverAccount\n",
+        "transaction IDs.txt": "1\n",
+        "tellers.txt": "TellerID,Password\n",
+        "managers.txt": "ManagerID,Password\n",
+        "auditors.txt": "AuditorID,Password\n",
+        "deposit and withdrawal and loan requests.txt": "AccountNum,1,TransactionType,Status\n",
+        "loan applications.txt": "AccountNum,Name,Contact,1,Status\n",
+        "rejected loan requests.txt": "AccountNum,Name,Contact,1,Status\n",
+        "complaints.txt": "AccountNum,Complaint,Status\n",
+        "rejected complaints.txt": "AccountNum,Complaint,Status\n",
+        "Issued Debit Cards.txt": "AccountNum,Status\n",
+        "closed accounts.txt": "AccountNum,Name,Contact,Balance,Password\n",
+        "flagged_transactions.txt": "TransactionID,1,TransactionType,Account,Status,ReceiverAccount\n",
+        "audit_report.txt": "Audit Report:\n",
+        "improvement recommendations.txt": "Recommendations:\n",
+        "rejected transactions.txt": "TransactionID,1,TransactionType,Account,Status,ReceiverAccount\n"
+    }
+
+    for file_name, default_content in files.items():
+        try:
+            with open(file_name, "r"):
+                pass
+        except FileNotFoundError:
+            with open(file_name, "w") as file:
+                file.write(default_content)
+            print(f"Created {file_name} with default content.")
+
+def find_account(logged_in_account, receiver_account_num, transaction_type):
+    required_account_num = logged_in_account
+    required_account_found = False
+    receiver_account_found = False
+    with open("accounts.txt", "r") as file:
+        accounts = file.readlines()
+        for account in accounts:
+            stored_account_num, name, contact, balance, password = account.strip().split(",")
+            if required_account_num == stored_account_num:
+                required_account = account
+                required_account_found = True
+                if transaction_type != "transfer":
+                    receiver_account = account
+                    break
+            if transaction_type == "transfer" and receiver_account_num == stored_account_num:
+                receiver_account = account
+                receiver_account_found = True
+            if required_account_found and receiver_account_found:
+                break
+        if not required_account_found:
+            print("\nAccount was not found!")
+            return None, None, None
+        elif transaction_type == "transfer" and not receiver_account_found:
+            print("\nThe receiving account was not found!")
+            return None, None, None
+    return required_account, receiver_account, transaction_type
+
+def update_balance(required_account, receiver_account, amount, transaction_type, transaction_id):
+    print("\n*Processing Transaction...*")
+    required_account_num, required_name, required_contact, required_balance, required_password = required_account.strip().split(",")
+    required_balance = float(required_balance)
+    receiver_account_num, receiver_name, receiver_contact, receiver_balance, receiver_password = receiver_account.strip().split(",")
+    receiver_balance = float(receiver_balance)
+    amount = float(amount)
+    if amount >= 10000 and transaction_id is None and transaction_type != "loan":
+        log_large_transaction(required_account_num, receiver_account_num, amount, transaction_type)
+    elif (amount >= 10000 and transaction_id is not None) or (amount < 10000 and transaction_id is None) or (transaction_type == "loan"):
+        if transaction_type in ["transfer", "expense", "withdrawal"]:
+            if required_balance < amount:
+                print("Insufficient funds!")
+                return False
+            else:
+                new_required_balance = required_balance - amount
+                new_required_account = f"{required_account_num},{required_name},{required_contact},{new_required_balance},{required_password}"
+                if transaction_type == "transfer":
+                    new_receiver_balance = receiver_balance + amount
+                    new_receiver_account = f"{receiver_account_num},{receiver_name},{receiver_contact},{new_receiver_balance},{receiver_password}"
+                    update_account(new_required_account, new_receiver_account, transaction_id, transaction_type)
+                    log_transaction(required_account_num, receiver_account_num, amount, transaction_type,transaction_id)
+                    return True
+                else:
+                    update_account(new_required_account, None, transaction_id, transaction_type)
+                    log_transaction(required_account_num, required_account_num, amount, transaction_type, transaction_id)
+                    return True
+        elif transaction_type in ["deposit", "loan"]:
+            new_required_balance = required_balance + amount
+            new_required_account = f"{required_account_num},{required_name},{required_contact},{new_required_balance},{required_password}"
+            update_account(new_required_account, None, transaction_id, transaction_type)
+            log_transaction(required_account_num, required_account_num, amount, transaction_type, transaction_id)
+            return True
+
+
+def log_large_transaction(required_account_num, receiver_account_num, amount, transaction_type):
+    with open("large transactions.txt", "a") as lt:
+        transaction_id = transaction_id_assigner()
+        lt.write(f"{transaction_id},{amount},{transaction_type},{required_account_num},pending,{receiver_account_num}\n")
+    print("\nIt seems your transaction amount exceeds our RM10000 threshold, this transaction will be sent to the manager for approval.")
+    print("*Sending Transaction..*"
+          "\nTransaction sent!")
+
+def update_account(new_required_account, new_receiver_account, transaction_id, transaction_type):
+    required_account_num, required_name, required_contact, required_balance, required_password = new_required_account.strip().split(",")
+    receiver_account_num = None
+    if new_receiver_account is not None:
+        receiver_account_num, receiver_name, receiver_contact, receiver_balance, receiver_password = new_receiver_account.strip().split(",")
+    with open("accounts.txt", "r") as a:
+         accounts = a.readlines()
+    with open("accounts.txt", "w") as wa:
+        for account in accounts:
+            stored_account_num, name, contact, balance, password = account.strip().split(",")
+            if required_account_num == stored_account_num:
+                wa.write(new_required_account + "\n")
+            elif receiver_account_num == stored_account_num:
+                wa.write(new_receiver_account + "\n")
+            else:
+                wa.write(account)
+    if transaction_type == "contact":
+        print(f"Update successful!, Your contact is now {required_contact}")
+    elif transaction_type in ["deposit", "withdrawal", "loan"] or transaction_id is not None:
+        print(f"{transaction_type} successful! Account balance is now {required_balance}")
+    elif transaction_type in ["expense", "transfer"] and transaction_id is None:
+        print(f"{transaction_type} successful! Your balance is now {required_balance}")
+
+def log_transaction(required_account_num, receiver_account_num, amount, transaction_type, transaction_id):
+    print("\n*Logging transaction...*")
+    with open("transactions.txt", "a") as t:
+        if transaction_id is None:
+            transaction_id = transaction_id_assigner()
+            t.write(f"{transaction_id},{amount},{transaction_type},{required_account_num},approved,{receiver_account_num}\n")
+        else:
+            t.write(f"{transaction_id},{amount},{transaction_type},{required_account_num},approved,{receiver_account_num}\n")
+    print("Transaction logged!")
+
+def transaction_id_assigner():
+    with open("transaction IDs.txt", "a+") as tid:
+        tid.seek(0)
+        transaction_ids = tid.readlines()
+        transaction_id = int(transaction_ids[-1]) + 1 if transaction_ids else 1  # Direct check
+        tid.write(str(transaction_id) + "\n")
+        return transaction_id
+
+def credentials_checker(file):
+    required_id = input("Please enter your Name: ")
+    required_password = input("Please enter your password: ")
+    with open(file, 'r') as a:
+        accounts = a.readlines()
+        for account in accounts:
+            stored_required_id, stored_required_password = account.strip().split(",")
+            if required_id == stored_required_id and required_password == stored_required_password:
+                print("\nLogin successful!")
+                return True
+    print("\nID or password incorrect!")
+    return False
+
+#***********************************************************************************************************************
+#==============================================MAIN MENU BLOCK:=========================================================
+#***********************************************************************************************************************
+
+def main_menu():
+    while True:
+        role = input("\nWelcome to the main menu, please choose your desired role!"
+              "\n1. Customer"
+              "\n2. Bank Teller"
+              "\n3. Manager"
+              "\n4. Auditor"
+              "\n5. Exit Program"
+              "\n> ")
+        if role == "1":
+            customer_login()
+        elif role == "2":
+            bank_teller_login()
+        elif role == "3":
+            manager_login()
+        elif role == "4":
+            auditor_login()
+        elif role == "5":
+            print("Thank you for banking with us!")
+            exit()
+        else:
+            print("\nInvalid choice, please choose a number from the given options!")
+
+#***********************************************************************************************************************
+#===============================================CUSTOMER BLOCK:=========================================================
+#***********************************************************************************************************************
+
+def customer_login():
+    account_num = input("Enter Your account number: ")
+    password = input("Enter Your password: ")
+    with open("accounts.txt", "r") as a:
+        accounts = a.readlines()
+        for account in accounts:
+            stored_account_num, name, contact, balance, stored_password = account.strip().split(",")
+            if stored_account_num == account_num and password == stored_password:
+                logged_in_account = account_num
+                print("Login Successful!")
+                customer_menu(logged_in_account)
+        print("Account number or password incorrect!")
+
+def customer_menu(logged_in_account):
+    while True:
+        customer_menu_choice = input("\nCustomer Menu:"
+                                     "\n1. Check Account Balance"
+                                     "\n2. Transfer Funds"
+                                     "\n3. Pay bills"
+                                     "\n4. Request For Deposit/Withdrawal/Loan"   
+                                     "\n5. Request Account Statements"         
+                                     "\n6. Update Contact Details"
+                                     "\n7. File Complaint"
+                                     "\n8. Return to Main Menu"
+                                     "\n> ")
+
+        if customer_menu_choice == "1":
+            check_account_balance(logged_in_account)
+        elif customer_menu_choice == "2":
+            transfer_funds(logged_in_account)
+        elif customer_menu_choice == "3":
+            pay_bills(logged_in_account)
+        elif customer_menu_choice == "4":
+            request_for_deposit_withdrawal_loan(logged_in_account)
+        elif customer_menu_choice == "5":
+            request_account_statements(logged_in_account)
+        elif customer_menu_choice == "6":
+            update_contact_details(logged_in_account)
+        elif customer_menu_choice == "7":
+            file_complaints(logged_in_account)
+        elif customer_menu_choice == "8":
+            main_menu()
+        else:
+            print("Invalid choice, please choose a number from the given options!")
+
+def check_account_balance(logged_in_account):
+    with open("accounts.txt", "r") as file:
+        accounts = file.readlines()
+        for account in accounts:
+            stored_account_num, name, contact, balance, password = account.strip().split(",")
+            if logged_in_account == stored_account_num:
+                print(f"Your current balance is RM{balance}")
+
+def transfer_funds(logged_in_account):
+        receiver_account_num = input("Enter the account number you wish to transfer to: ")
+        while True:
+            amount = float(input("Enter the amount you wish to transfer: "))
+            if amount < 1:
+                print("Invalid amount, must be greater than 0")
+            else:
+                break
+        required_account, receiver_account, transaction_type = find_account(logged_in_account, receiver_account_num, "transfer")
+        if required_account is None and receiver_account is None and transaction_type is None:
+            return
+        update_balance(required_account, receiver_account, amount, transaction_type, None)
+
+def pay_bills(logged_in_account):
+    while True:
+        amount = float(input("Enter the amount of your bill: "))
+        if amount < 1:
+            print("Invalid amount, must be greater than 0")
+        else:
+            break
+    required_account, receiver_account, transaction_type = find_account(logged_in_account, logged_in_account,"expense")
+    update_balance(required_account, receiver_account, amount, transaction_type, None)
+
+def request_for_deposit_withdrawal_loan(logged_in_account):
+    account_num = logged_in_account
+    while True:
+        amount = float(input("Please enter the amount for your transaction: "))
+        if amount < 1:
+            print("Invalid amount, must be greater than 0")
+        else:
+            break
+    while True:
+        choice = input(f'\nWould you like to deposit or withdraw or request a loan for {amount}?'
+                         '\n1. Deposit'
+                         '\n2. Withdraw'
+                         '\n3. Loan'
+                         '\n4. Return to Menu'
+                         '\n> ')
+        with open("deposit and withdrawal and loan requests.txt", "a") as dwr:
+            if choice == "1":
+                transaction_type = "deposit"
+            elif choice == "2":
+                transaction_type = "withdrawal"
+            elif choice =="3":
+                transaction_type = "loan"
+            elif choice == "4":
+                customer_menu(logged_in_account)
+            else:
+                print("Invalid choice, please choose a  number from the given choices!")
+            dwr.write(f"{account_num},{amount},{transaction_type},pending\n")
+            print(f"Request for {transaction_type} has been sent to the teller!")
+#this function sends a deposit or withdrawal or loan request to the teller so that it can be processed
+
+def request_account_statements(logged_in_account):
+    transaction_history = []
+    account_num = logged_in_account
+    with open("transactions.txt", "r") as t:
+        with open("large transactions.txt", "r") as lt:
+            transactions = t.readlines()
+            large_transactions = lt.readlines()
+            all_transactions = transactions + large_transactions
+            for transaction in all_transactions:
+                transaction_id, amount, transaction_type, account, status, blah = transaction.strip().split(",")
+                if account_num == account:
+                    transaction_history.append(f"ID:{transaction_id}, Amount{amount}, Type:{transaction_type}, Account:{account}, Status:{status}, Affected Account:{blah}" + "\n")
+            print("Transaction History:")
+            for line in transaction_history:
+                print(line, end="")
+
+def update_contact_details(logged_in_account):
+    account_num = logged_in_account
+    new_contact = input("Enter your new contact number: ")
+    required_account, _, _ = find_account(account_num, "None", "search")
+    required_account_num, name, _, balance, password = required_account.strip().split(",")
+    updated_account = f"{required_account_num},{name},{new_contact},{balance},{password}"
+    update_account(updated_account, None, None, transaction_type="contact")
+
+def file_complaints(logged_in_account):
+    account_number = logged_in_account
+    complaint = input("Enter your complaint: ")
+    with open("complaints.txt", "a") as c:
+        c.write(f"{account_number},{complaint},pending\n")
+    print("\nComplaint has been sent to the manager.")
+
+#***********************************************************************************************************************
+#==============================================:BANK TELLER BLOCK:======================================================
+#***********************************************************************************************************************
+
+def bank_teller_login():
+    successful = credentials_checker("tellers.txt")
+    if successful:
+        bank_teller_menu()
+def bank_teller_menu():
+    while True:
+        bank_teller_menu_choice = input("\nBank Teller Menu:"
+                                     "\n1. Open New Account"
+                                     "\n2. Process Deposits/Withdrawals/Loan Requests"
+                                     "\n3. Issue Debit Card"          
+                                     "\n4. Close Account"
+                                     "\n5. Return to Main Menu"
+                                     "\n> ")
+
+        if bank_teller_menu_choice == "1":
+            open_new_account()
+        elif bank_teller_menu_choice == "2":
+            process_deposit_withdrawal_loan_requests()              #teller menu
+        elif bank_teller_menu_choice == "3":
+            issue_debit_card()
+        elif bank_teller_menu_choice == "4":
+            close_account()
+        elif bank_teller_menu_choice == "5":
+            main_menu()
+        else:
+            print("Invalid choice, please choose a number from the given options!")
+
+def open_new_account():
+    account_num = input("\nEnter the account number: ")
+    with open("accounts.txt","r") as file:
+        accounts = file.readlines()
+        for account in accounts:
+            stored_account_num = account.strip().split(",")[0]
+            if account_num == stored_account_num:
+                print("Account already exists!")
+                return
+    name = input("Enter the name: ")
+    contact = input("Enter the contact: ")
+    balance = input("Enter the initial balance: ")
+    password = input("Enter the password: ")
+    with open("accounts.txt", "a") as a:
+        a.write(f"{account_num},{name},{contact},{balance},{password}\n")
+    print("\nNew account successfully opened!")
+
+
+def process_deposit_withdrawal_loan_requests():
+    pending_transactions = []
+    with open("accounts.txt", "r") as a:
+        accounts = a.readlines()
+    with open("deposit and withdrawal and loan requests.txt", "r") as dwl:
+        requests = dwl.readlines()
+        if not requests:
+            print("\nNo requests to process")
+            return
+    for request in requests:
+        (request_account_num, amount, transaction_type, status) = request.strip().split(",")
+        print(f"\nAccount: {request_account_num}, Type:{transaction_type}, Amount:{amount}, {status}")
+        while True:
+            choice = input("Process(P) or Keep Pending(K)?").upper()
+            if choice not in ["P", "K"]:
+                print('Incorrect input, try again!')
+            else:
+                break
+        if choice == "P":
+            if transaction_type == "deposit":
+                deposit(request_account_num, amount, None)
+            elif transaction_type == "withdrawal":
+                withdraw(request_account_num, amount, None)
+            elif transaction_type == "loan":
+                with open("loan applications.txt", "a") as la:
+                    for account in accounts:
+                        stored_account_num, name, contact, balance, password = account.strip().split(",")
+                        if request_account_num == stored_account_num:
+                            la.write(f"{request_account_num},{name},{contact},{amount},pending\n")
+                            print("\nLoan Application Sent to Manager!")
+        elif choice == "K":
+            print(f"{transaction_type} will remain pending.")
+            pending_transactions.append(request)
+
+    with open("deposit and withdrawal and loan requests.txt", "w") as file:
+        file.writelines(pending_transactions)
+    print("All requests Processed")
+
+def deposit(account_num, amount, transaction_id):
+    required_account, receiver_account, transaction_type = find_account(account_num, account_num, "deposit")
+    if required_account is None and receiver_account is None and transaction_id is None:
+        return
+    update_balance(required_account, receiver_account, amount, transaction_type, transaction_id)
+
+def withdraw(account_num, amount, transaction_id):
+    required_account, receiver_account, transaction_type = find_account(account_num, account_num, "withdrawal")
+    if required_account is None and receiver_account is None and transaction_id is None:
+        return
+    update_balance(required_account, receiver_account, amount, transaction_type, transaction_id)
+
+def issue_debit_card():
+    account_num = input("\nEnter the account for issuing debit card: ")
+    account_numbers = []
+    with open("accounts.txt", "r") as a:
+        accounts = a.readlines()
+        for account in accounts:
+            stored_account_num = account.strip().split(",")[0]
+            account_numbers.append(stored_account_num)
+    if account_num not in account_numbers:
+        print("Account not found!")
+        return
+    else:
+        with open("Issued Debit Cards.txt", "r") as file:
+                for entry in file.readlines():
+                    issued_account = entry.strip().split(",")[0]
+                    if issued_account == account_num:
+                        print("This account has already been issued a debit card!")
+                        return
+        with open("Issued Debit Cards.txt", "a") as idb:
+            idb.write(f"{account_num},Debit Card Issued\n")
+        print("\nDebit card issued!")
+
+def close_account():
+    account_num = input("\nEnter the account number to be closed: ")
+    closing_account = None
+    updated_accounts = []
+    with open('accounts.txt', "r") as a:
+        accounts = a.readlines()
+        for account in accounts:
+            stored_account_num, name, contact, balance, password = account.strip().split(",")
+            if account_num == stored_account_num:
+                closing_account = account
+            else:
+                updated_accounts.append(account)
+    if closing_account:
+        with open("accounts.txt", "w") as a:
+            a.writelines(updated_accounts)
+        with open("closed accounts.txt", "a") as ca:
+            ca.write(closing_account)
+        print("\nAccount successfully closed.")
+    else:
+        print("\nAccount not found!")
+
+
+#***********************************************************************************************************************
+#===============================================:MANAGER BLOCK:=========================================================
+#***********************************************************************************************************************
+
+def manager_login():
+    successful = credentials_checker("managers.txt")
+    if successful:
+        manager_menu()
+
+def manager_menu():
+    while True:
+        print("\nManager Menu:")
+        print("1: Approve Loan Applications")
+        print("2: Generate Financial Reports")
+        print("3: Handle Customer Complaints")
+        print("4: Monitor Branch Performance")
+        print("5: Authorize Large Transactions")
+        print("6: Exit Manager Menu")
+
+        choice = input("Enter your choice:")
+
+        if choice=="1":
+            approve_loans()
+        elif choice=="2":
+            generate_financial_reports()
+        elif choice=="3":
+            view_complaints()
+        elif choice=="4":
+            branch_performance()
+        elif choice=="5":
+            authorize_transactions()
+        elif choice=="6":
+            print("Exiting Manager Menu")
+            main_menu()
+        else:
+            print("Invalid option.Try Again.")
+
+def approve_loans():
+    with open('loan applications.txt', 'r') as f:
+        loans=f.readlines()
+    if not loans:
+        print("No loans to approve at current time.")
+    else:
+        for loan in loans:
+            account_num, name, contact, loan_amount, status = loan.strip().split(',')
+            loan_amount = float(loan_amount)
+            if status=='pending':
+                print(f"\nAccount:{account_num}, Name;{name}, Contact:{contact}, Amount Requested:{loan_amount}, Status:{status}")
+                while True:
+                    decision = input("\nApprove(A) OR Reject(R): ").strip().upper()
+                    if decision not in ["A", "R"]:
+                        print("Incorrect input! Try again!")
+                    else:
+                        break
+                if  decision== 'A':
+                    required_account, receiver_account, transaction_type = find_account(account_num, account_num, "loan")
+                    update_balance(required_account, receiver_account, loan_amount, "loan", None)
+                elif decision == "R":
+                    with open("rejected loan requests.txt", "a") as rlr:
+                        rlr.write(f"{account_num},{name},{contact},{loan_amount},Rejected\n")
+                        print("Loan application Rejected.")
+    with open("loan applications.txt", "w"):
+        print("\nAll loans successfully approved!")
+
+def generate_financial_reports():
+    with open('transactions.txt','r') as f:
+        report=f.readlines()
+
+    total_deposits=0
+    total_transfers=0
+    total_withdrawals=0
+    total_expenses=0
+    total_loans=0
+    for transaction in report:
+        transaction_id, amount, transaction_type, account, status, blah = transaction.strip().split(",")
+        if  transaction_type == 'deposit':
+            total_deposits += float(amount)
+        elif transaction_type == 'transfer':
+            total_transfers += float(amount)
+        elif transaction_type == 'withdrawal':
+            total_withdrawals += float(amount)
+        elif transaction_type == 'expense':
+            total_expenses += float(amount)
+        elif transaction_type == 'loan':
+            total_loans += float(amount)
+    print("\nFinancial Report")
+    print(f"Total Deposits: RM{total_deposits}")
+    print(f"Total Transfers: RM{total_transfers}")
+    print(f"Total Withdrawals: RM{total_withdrawals}")
+    print(f"Total Expenses: RM{total_expenses}")
+    print(f"Total Loans: RM{total_loans}")
+
+def view_complaints():
+    with open('complaints.txt','r') as c:
+        complaints = c.readlines()
+    if not complaints:
+        print("\nNo complaints to handle at current time.")
+    else:
+        for complaint in complaints:
+            account_num,issue,status = complaint.strip().split(',')
+            #handling complaints
+            print(f"\nAccount:{account_num}, Issue:{issue}, Status:{status}")
+            while True:
+                decision=input("Resolve(R) or Deny(D)").strip().upper()
+                if decision not in ["R", "D"]:
+                    print("Wrong input! Try again!")
+                else:
+                    break
+            if decision=='R':
+                print("Complaint Resolved")
+            elif decision == 'D':
+                with open("rejected complaints.txt", "a") as rc:
+                    rc.write(f"{account_num},{issue},rejected\n")
+                    print("Complaint denied.")
+    with open("complaints.txt", "w"):
+        print("\nComplaints are reviewed successfully")
+
+
+def branch_performance():
+    accounts = []
+    with open('transactions.txt', 'r') as f:
+        transactions = f.readlines()
+    for transaction in transactions:
+        transaction_id, amount, transaction_type, account, status, blah = transaction.strip().split(",")
+        if account not in accounts:
+            accounts.append(account)
+    print("\nBranch Performance")
+    print(f"Total Accounts: {len(accounts)}")
+    print(f"Total Transactions: {len(transactions)}")
+# this function counts the number of accounts opened for this branch and also the total amount of transactions that have taken place
+
+def authorize_transactions():
+    with open('large transactions.txt','r') as lt:
+        large_transactions= lt.readlines()
+    updated_transactions = []
+    if not large_transactions:
+        print("No large transactions to authorize at current time.")
+    else:
+        for large_transaction in large_transactions:
+            transaction_id, amount, transaction_type, account_num, status, receiver_num = large_transaction.strip().split(",")
+            amount = float(amount)
+            if amount>=10000 and status == "pending":
+                print(f"\nID:{transaction_id}, Amount:RM{amount}, Type:{transaction_type}, Account:{account_num}, Status:{status}")
+                while True:
+                    decision = input("Approve(A) or Reject(R): ").strip().upper()
+                    if decision not in ["A", "R"]:
+                        print("Wrong input! Try again!")
+                    else:
+                        break
+                if decision=='A':
+                    required_account, receiver_account, transaction_type = find_account(account_num, receiver_num, transaction_type)
+                    successful = update_balance(required_account, receiver_account, amount, transaction_type,transaction_id)
+                    if not successful:
+                        updated_transactions.append(f"{transaction_id},{amount},{transaction_type},{account_num},pending,{receiver_num}\n")
+                        print(f"{transaction_type} will remain pending.")
+                elif decision=='R':
+                    with open("rejected transactions.txt", "a") as rt:
+                        rt.write(f"{transaction_id},{amount},{transaction_type},{account_num},Rejected,{receiver_num}\n")
+                        print("\nLarge transaction rejected.")
+                        print("Status updated.")
+                else:
+                    print("Wrong Input.Please try again.")
+        with open("large transactions.txt", "w") as pt:
+            pt.writelines(updated_transactions)
+        print("\nAll transactions authorized!")
+
+#***********************************************************************************************************************
+#===============================================AUDITOR BLOCK:==========================================================
+#***********************************************************************************************************************
+
+def auditor_login():
+    successful = credentials_checker("auditors.txt")
+    if successful:
+        auditor_menu()
+
+def auditor_menu():
+    while True:
+        auditor_menu_choice = input("\nWelcome to the auditor menu, please choose a course of action:"
+                                        "\n1. Review Transactions"
+                                        "\n2. Flag Suspicious Activity"
+                                        "\n3. Generate Audit Reports"
+                                        "\n4. Verify Compliance with Policies"
+                                        "\n5. Provide Improvement Recommendations"
+                                        "\n6. Return to Main Menu"
+                                        "\n> ")
+        if auditor_menu_choice == "1":
+            review_transactions()
+        elif auditor_menu_choice == "2":
+            flag_suspicious_activity()
+        elif auditor_menu_choice == "3":
+            generate_audit_reports()
+        elif auditor_menu_choice == "4":
+            verify_compliance_with_policies()
+        elif auditor_menu_choice == "5":
+            provide_improvement_recommendations()
+        elif auditor_menu_choice == "6":
+            main_menu()
+        else:
+            print("\nInvalid choice, please choose a number from the given options!")
+
+def review_transactions():
+    with open("transactions.txt", "r") as file:
+        print("\nTransactions:")
+        for line in file.readlines():
+            transaction_id, amount, transaction_type, account, status, blah = line.strip().split(",")
+            print(f"ID:{transaction_id}, Amount{amount}, Type:{transaction_type}, Account:{account}, Status:{status}")
+        print()
+
+
+def flag_suspicious_activity():
+    with open("transactions.txt", "r") as file:
+        with open("flagged_transactions.txt", "w") as write_flagged_transactions:
+            for line in file:
+                transaction_id, amount, transaction_type, account, status, blah = line.strip().split(",")
+                amount = float(amount)
+                if amount > 10000:
+                    write_flagged_transactions.write(line)
+            print("Transactions successfully flagged!")
+
+def generate_audit_reports():
+    with open("flagged_transactions.txt", "r") as flagged_transactions_file:
+        transactions = flagged_transactions_file.readlines()
+        with open("audit_report.txt", "w") as report:
+            report.write("Audit Report:\n")
+            for transaction in transactions:
+                transaction_id, amount, transaction_type, account, status, blah = transaction.strip().split(",")
+                report.write(f"ID:{transaction_id}, Amount:RM{amount}, Type:{transaction_type}, Account:{account}, Status:{status}" + "\n")
+            report.write(f"Total number of flagged transactions: {len(transactions)}")
+        with open("audit_report.txt", "r") as file:
+            lines = file.readlines()
+            for line in lines:
+                print(line, end="")
+            print("\nAudit Report successfully generated!")
+
+def verify_compliance_with_policies():
+    non_compliant_transactions = []
+    non_compliant_accounts = []
+    duplicate_accounts = []
+    duplicate_contacts = []
+    account_counts = {}
+    contact_counts = {}
+    with open("transactions.txt", "r") as transactions:
+        for transaction in transactions:
+            if len(transaction.strip().split(",")) != 6:
+                non_compliant_transactions.append(transaction)
+    if not non_compliant_transactions:
+        print("\nAll transactions comply with bank policies!")
+    else:
+        print("\nNon-compliant transactions found:")
+        for item in non_compliant_transactions:
+            print(item, end="")
+    with open("accounts.txt", "r") as accounts:
+        account_lines = accounts.readlines()
+    for account in account_lines:
+        account_num, name, contact, balance, password = account.strip().split(",")
+        if len(account.strip().split(",")) != 5:
+            non_compliant_accounts.append(account)
+        account_counts[account_num] = account_counts.get(account_num, 0) + 1
+        contact_counts[contact] = contact_counts.get(contact, 0) + 1
+    for account in account_lines:
+        account_num, name, contact, balance, password = account.strip().split(",")
+        if account_counts[account_num] > 1 and account not in duplicate_accounts:
+            duplicate_accounts.append(account)
+        if contact_counts[contact] >1 and account not in duplicate_contacts:
+            duplicate_contacts.append(account)
+    if not non_compliant_accounts:
+        print("\nAll accounts comply with bank policies!")
+    else:
+        print("\nNon-compliant accounts found:")
+        for account in non_compliant_accounts:
+            print(account, end="")
+    if duplicate_accounts:
+        print("\n\nThe following accounts have duplicate account numbers:")
+        for duplicate in duplicate_accounts:
+            print(duplicate, end="")
+    else:
+        print("\nNo duplicate account numbers found.")
+    if duplicate_contacts:
+        print("\nThe foll0wing accounts have duplicate contacts:")
+        for duplicate in duplicate_contacts:
+            print(duplicate, end="")
+    else:
+        print("\nNo duplicate contacts found.")
+
+def provide_improvement_recommendations():
+    with open("improvement recommendations.txt", "a") as improvement_recommendations_file:
+        while True:
+            recommendation = input("\nPlease enter your improvement recommendations, and type \"done\" when finished!:"
+                                   "\n> ")
+            if recommendation == "done":
+                print("\nRecommendations added!")
+                break
+            else:
+                improvement_recommendations_file.write(recommendation + "\n")
+
+#***********************************************************************************************************************
+#==============================================APPLICATION BLOCK:=======================================================
+#***********************************************************************************************************************
+file_check()
+main_menu()
